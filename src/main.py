@@ -3,6 +3,7 @@
 
 import argparse
 import sys
+from report import write_report
 
 
 def build_parser():
@@ -30,8 +31,8 @@ def main():
     else:
         lines = ["Domain lookup not implemented yet: " + args.d]
 
-    for line in lines:
-        print(line)
+    # write_report prints every line and saves them all in one pass.
+    write_report(lines, args.o)
 
 
 if __name__ == "__main__":
