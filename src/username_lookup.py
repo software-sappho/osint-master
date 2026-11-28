@@ -10,11 +10,11 @@ from http_client import fetch
 #   search the page text for a marker that only appears on a "no such
 #   user" page. The marker is None for status-based platforms.
 PLATFORMS = {
-    "GitHub":    ("https://github.com/{}", "status", None),
-    "Reddit":    ("https://www.reddit.com/user/{}/about.json", "status", None),
-    "GitLab":    ("https://gitlab.com/{}", "status", None),
-    "Instagram": ("https://www.instagram.com/{}/", "status", None),
-    "Pastebin":  ("https://pastebin.com/u/{}", "body", "Not Found (#404)"),
+    "GitHub":   ("https://github.com/{}", "status", None),
+    "Pastebin": ("https://pastebin.com/u/{}", "status", None),
+    "Keybase":  ("https://keybase.io/{}", "status", None),
+    "Dev.to":   ("https://dev.to/{}", "status", None),
+    "GitLab":   ("https://gitlab.com/{}", "status", None),
 }
 
 
