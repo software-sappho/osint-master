@@ -9,7 +9,7 @@ from report import write_report
 def build_parser():
     """Define the command-line options the project brief fixes."""
     parser = argparse.ArgumentParser(
-        prog="osintmaster",
+        program_name="osintmaster",
         description="Welcome to osintmaster multi-function Tool",
     )
     # Exactly one search mode per run: -i, -u, or -d.
