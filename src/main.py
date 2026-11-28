@@ -1,2 +1,38 @@
 #!/usr/bin/env python3
 """osintmaster - passive OSINT reconnaissance CLI."""
+
+import argparse
+import sys
+
+
+def build_parser():
+    """Define the command-line options the project brief fixes."""
+    parser = argparse.ArgumentParser(
+        prog="osintmaster",
+        description="Welcome to osintmaster multi-function Tool",
+    )
+    # Exactly one search mode per run: -i, -u, or -d.
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("-i", metavar="IP", help="Search information by IP address")
+    mode.add_argument("-u", metavar="USERNAME", help="Search information by username")
+    mode.add_argument("-d", metavar="DOMAIN", help="Enumerate subdomains and check takeover risks")
+    parser.add_argument("-o", metavar="FILE", required=True, help="File name to save output")
+    return parser
+
+
+def main():
+    args = build_parser().parse_args()
+
+    if args.i:
+        lines = ["IP lookup not implemented yet: " + args.i]
+    elif args.u:
+        lines = ["Username lookup not implemented yet: " + args.u]
+    else:
+        lines = ["Domain lookup not implemented yet: " + args.d]
+
+    for line in lines:
+        print(line)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
