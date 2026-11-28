@@ -4,12 +4,13 @@
 import argparse
 import sys
 from report import write_report
+from ip_lookup import lookup_ip
 
 
 def build_parser():
     """Define the command-line options the project brief fixes."""
     parser = argparse.ArgumentParser(
-        program_name="osintmaster",
+        prog="osintmaster",
         description="Welcome to osintmaster multi-function Tool",
     )
     # Exactly one search mode per run: -i, -u, or -d.
@@ -25,7 +26,7 @@ def main():
     args = build_parser().parse_args()
 
     if args.i:
-        lines = ["IP lookup not implemented yet: " + args.i]
+        lines = lookup_ip(args.i)
     elif args.u:
         lines = ["Username lookup not implemented yet: " + args.u]
     else:

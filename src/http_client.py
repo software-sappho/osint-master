@@ -9,28 +9,11 @@ USER_AGENT = "osintmaster/1.0 (Zone01 educational OSINT project)"
 TIMEOUT = 10
 
 
-def get_json(url, params=None):
-    """Fetch `url` and return the parsed JSON, or None if anything fails.
-
-    Returning None rather than raising keeps the lookups simple: they
-    check for None and report the source as unavailable, so the tool
-    still produces a report when one API is down or offline.
-    """
-    data = fetch(url, params)
-    if data is None:
-        return None
-    try:
-        return data.json()
-    except ValueError:
-        # Server answered, but the body wasn't valid JSON.
-        return None
-
-
 def fetch(url, params=None):
-    """Fetch `url` and return the raw response object, or None if it failed.
+    """Fetch `url`. Return (response, None) on success, (None, reason) on failure.
 
-    Used directly by the username lookup, which needs the status code
-    and body text rather than JSON.
+    Returning the reason rather than just None lets the lookups tell the
+    user *why* a source was unavailable instead of saying "unavailable".
     """
     try:
         response = requests.get(
@@ -39,7 +22,30 @@ def fetch(url, params=None):
             headers={"User-Agent": USER_AGENT},
             timeout=TIMEOUT,
         )
-    except requests.RequestException:
-        # Covers no network, DNS failure, timeout, refused connection.
-        return None
-    return response
+    except requests.Timeout:
+        return None, f"no reply within {TIMEOUT} seconds"
+    except requests.ConnectionError as error:
+        # ConnectionError covers DNS failure and refused connections too,
+        # so inspect the message to tell the user which one happened.
+        text = str(error).lower()
+        if "nodename" in text or "name or service not known" in text or "getaddrinfo" in text:
+            return None, "DNS lookup failed for this host"
+        if "refused" in text:
+            return None, "connection refused by the server"
+        return None, "no network connection"
+    except requests.RequestException as error:
+        # Anything else requests can raise (bad URL, too many redirects).
+        return None, f"request failed: {type(error).__name__}"
+    return response, None
+
+
+def get_json(url, params=None):
+    """Fetch `url` and return (parsed JSON, None), or (None, reason) on failure."""
+    response, reason = fetch(url, params)
+    if response is None:
+        return None, reason
+    try:
+        return response.json(), None
+    except ValueError:
+        # Server answered, but the body wasn't valid JSON.
+        return None, "server replied with a non-JSON body"
