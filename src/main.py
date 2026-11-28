@@ -5,6 +5,7 @@ import argparse
 import sys
 from report import write_report
 from ip_lookup import lookup_ip
+from username_lookup import lookup_username
 
 
 def build_parser():
@@ -28,7 +29,7 @@ def main():
     if args.i:
         lines = lookup_ip(args.i)
     elif args.u:
-        lines = ["Username lookup not implemented yet: " + args.u]
+        lines = lookup_username(args.u)
     else:
         lines = ["Domain lookup not implemented yet: " + args.d]
 
