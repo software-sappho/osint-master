@@ -1,42 +1,68 @@
 """Shared HTTP access: one place where all network requests happen."""
 
+import time
+
 import requests
 
 # Identify the tool honestly rather than pretending to be a browser.
 USER_AGENT = "osintmaster/1.0 (Zone01 educational OSINT project)"
 
 # Seconds to wait before giving up on a server that isn't answering.
-TIMEOUT = 10
+TIMEOUT = 20
+
+# Free services such as crt.sh intermittently return 502/503 under load,
+# so retry server-side errors with a short pause before giving up.
+RETRIES = 3
+RETRY_WAIT = 2
 
 
-def fetch(url, params=None):
+def fetch(url, params=None, allow_redirects=True):
     """Fetch `url`. Return (response, None) on success, (None, reason) on failure.
 
-    Returning the reason rather than just None lets the lookups tell the
-    user *why* a source was unavailable instead of saying "unavailable".
+    `allow_redirects=False` is used by platform checks where a redirect is
+    itself the answer - GitLab sends missing users to its sign-in page, so
+    following the redirect would turn a 302 into a misleading 200.
     """
-    try:
-        response = requests.get(
-            url,
-            params=params,
-            headers={"User-Agent": USER_AGENT},
-            timeout=TIMEOUT,
-        )
-    except requests.Timeout:
-        return None, f"no reply within {TIMEOUT} seconds"
-    except requests.ConnectionError as error:
-        # ConnectionError covers DNS failure and refused connections too,
-        # so inspect the message to tell the user which one happened.
-        text = str(error).lower()
-        if "nodename" in text or "name or service not known" in text or "getaddrinfo" in text:
-            return None, "DNS lookup failed for this host"
-        if "refused" in text:
-            return None, "connection refused by the server"
-        return None, "no network connection"
-    except requests.RequestException as error:
-        # Anything else requests can raise (bad URL, too many redirects).
-        return None, f"request failed: {type(error).__name__}"
-    return response, None
+    last_reason = "unknown error"
+
+    for attempt in range(RETRIES):
+        try:
+            response = requests.get(
+                url,
+                params=params,
+                headers={"User-Agent": USER_AGENT},
+                timeout=TIMEOUT,
+                allow_redirects=allow_redirects,
+            )
+        except requests.Timeout:
+            last_reason = f"no reply within {TIMEOUT} seconds"
+        except requests.ConnectionError as error:
+            # ConnectionError covers DNS failure and refused connections too,
+            # so inspect the message to tell the user which one happened.
+            text = str(error).lower()
+            if ("nodename" in text or "name or service not known" in text
+                    or "getaddrinfo" in text or "failed to resolve" in text
+                    or "nameresolutionerror" in text):
+                # Retrying a name that doesn't resolve is pointless.
+                return None, "DNS lookup failed for this host"
+            if "refused" in text:
+                return None, "connection refused by the server"
+            last_reason = "no network connection"
+        except requests.RequestException as error:
+            # Anything else requests can raise (bad URL, too many redirects).
+            return None, f"request failed: {type(error).__name__}"
+        else:
+            # Runs only when no exception was raised. A 5xx means the server
+            # is struggling, not that we asked wrongly, so it's worth a retry.
+            if response.status_code < 500:
+                return response, None
+            last_reason = f"server error (HTTP {response.status_code})"
+
+        # Wait before retrying, except after the final attempt.
+        if attempt < RETRIES - 1:
+            time.sleep(RETRY_WAIT)
+
+    return None, last_reason
 
 
 def get_json(url, params=None):
