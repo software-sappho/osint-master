@@ -6,6 +6,7 @@ import sys
 from report import write_report
 from ip_lookup import lookup_ip
 from username_lookup import lookup_username
+from domain_enum import enumerate_domain
 
 
 def build_parser():
@@ -31,7 +32,7 @@ def main():
     elif args.u:
         lines = lookup_username(args.u)
     else:
-        lines = ["Domain lookup not implemented yet: " + args.d]
+        lines = enumerate_domain(args.d)
 
     # write_report prints every line and saves them all in one pass.
     write_report(lines, args.o)
