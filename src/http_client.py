@@ -16,26 +16,26 @@ RETRIES = 3
 RETRY_WAIT = 2
 
 
-def fetch(url, params=None, allow_redirects=True):
+def fetch(url, params=None, allow_redirects=True, timeout=TIMEOUT, retries=RETRIES):
     """Fetch `url`. Return (response, None) on success, (None, reason) on failure.
 
-    `allow_redirects=False` is used by platform checks where a redirect is
-    itself the answer - GitLab sends missing users to its sign-in page, so
-    following the redirect would turn a 302 into a misleading 200.
+    `allow_redirects=False` is for checks where a redirect is itself the
+    answer. `timeout` and `retries` can be lowered for quick probes (such as
+    takeover fingerprint checks) where waiting a minute is not worth it.
     """
     last_reason = "unknown error"
 
-    for attempt in range(RETRIES):
+    for attempt in range(retries):
         try:
             response = requests.get(
                 url,
                 params=params,
                 headers={"User-Agent": USER_AGENT},
-                timeout=TIMEOUT,
+                timeout=timeout,
                 allow_redirects=allow_redirects,
             )
         except requests.Timeout:
-            last_reason = f"no reply within {TIMEOUT} seconds"
+            last_reason = f"no reply within {timeout} seconds"
         except requests.ConnectionError as error:
             # ConnectionError covers DNS failure and refused connections too,
             # so inspect the message to tell the user which one happened.
@@ -59,7 +59,7 @@ def fetch(url, params=None, allow_redirects=True):
             last_reason = f"server error (HTTP {response.status_code})"
 
         # Wait before retrying, except after the final attempt.
-        if attempt < RETRIES - 1:
+        if attempt < retries - 1:
             time.sleep(RETRY_WAIT)
 
     return None, last_reason

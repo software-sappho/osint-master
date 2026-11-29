@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 import dns.exception
 import dns.resolver
 
-from http_client import get_json
+from http_client import fetch, get_json
 
 # Certificate Transparency logs. Every publicly trusted SSL certificate
 # issued is published here, so querying for a domain reveals subdomains
@@ -175,6 +175,76 @@ def resolve_host(name):
     return result
 
 
+# Hosting services where a subdomain takeover is possible: if a CNAME points
+# at one of these and the resource behind it was deleted, anyone can sign up
+# and claim that resource name, then serve content on the victim's subdomain.
+#
+# CNAME substring -> (service name, text that appears on the service's
+# "no such site/bucket/app" page, or None if only the DNS check applies).
+# Based on the community list at github.com/EdOverflow/can-i-take-over-xyz.
+TAKEOVER_SERVICES = {
+    "s3.amazonaws.com":       ("AWS S3 bucket", "NoSuchBucket"),
+    "s3-website":             ("AWS S3 bucket", "NoSuchBucket"),
+    "github.io":              ("GitHub Pages site", "There isn't a GitHub Pages site here"),
+    "herokuapp.com":          ("Heroku app", "No such app"),
+    "herokudns.com":          ("Heroku app", "No such app"),
+    "azurewebsites.net":      ("Azure App Service", "404 Web Site not found"),
+    "cloudapp.net":           ("Azure cloud service", None),
+    "cloudapp.azure.com":     ("Azure cloud service", None),
+    "trafficmanager.net":     ("Azure Traffic Manager profile", None),
+    "blob.core.windows.net":  ("Azure blob storage", None),
+    "bitbucket.io":           ("Bitbucket site", "Repository not found"),
+    "readthedocs.io":         ("Read the Docs project", "unknown to Read the Docs"),
+    "surge.sh":               ("Surge.sh project", "project not found"),
+    "pantheonsite.io":        ("Pantheon site", "404 error unknown site"),
+    "myshopify.com":          ("Shopify store", "Sorry, this shop is currently unavailable"),
+    "zendesk.com":            ("Zendesk help center", "Help Center Closed"),
+    "fastly.net":             ("Fastly service", "Fastly error: unknown domain"),
+}
+
+TAKEOVER_ACTION = "Remove or update the DNS record to prevent potential misuse"
+
+
+def match_service(cname):
+    """Return (service name, fingerprint) if `cname` belongs to a known
+    takeover-prone service, else None."""
+    for pattern, service in TAKEOVER_SERVICES.items():
+        if pattern in cname:
+            return service
+    return None
+
+
+def check_takeover(info):
+    """Return a description of the takeover risk for one subdomain, or None.
+
+    Two independent signals:
+      1. Dangling CNAME - the alias target does not exist in DNS at all.
+         Whoever registers that name controls this subdomain.
+      2. The CNAME points at a known hosting service, and the service's own
+         "nothing configured here" page is served on the subdomain - the
+         resource was deleted but the DNS record was left behind.
+    """
+    cname = info["cname"]
+    if not cname:
+        return None
+
+    service = match_service(cname)
+
+    if info["dangling"]:
+        if service:
+            return f"CNAME record points to a non-existent {service[0]} ({cname})"
+        return f"CNAME record points to {cname}, which does not exist (dangling record)"
+
+    if service and service[1] and info["ips"]:
+        # Single quick attempt: this is a probe, not a data source we depend on.
+        response, _ = fetch(f"http://{info['name']}", timeout=SSL_TIMEOUT, retries=1)
+        if response is not None and service[1] in response.text:
+            return (f"CNAME record points to an unclaimed {service[0]} ({cname}) - "
+                    f"the service answers \"{service[1]}\"")
+
+    return None
+
+
 def get_certificate(name):
     """Connect to `name` on port 443 and describe its SSL certificate.
 
@@ -220,7 +290,28 @@ def analyse_subdomain(name):
     info.update(resolve_host(name))
     # Only attempt TLS when the name resolves; otherwise there's nothing to reach.
     info["ssl"] = get_certificate(name) if info["ips"] else "Not checked (name does not resolve)"
+    info["takeover"] = check_takeover(info)
     return info
+
+
+def format_takeover_section(results):
+    """Return report lines summarising subdomain takeover findings."""
+    with_cname = sum(1 for info in results if info["cname"])
+    risky = [info for info in results if info["takeover"]]
+
+    lines = [
+        "",
+        "Potential Subdomain Takeover Risks:",
+        f"  ({len(results)} subdomains checked, {with_cname} with CNAME records, "
+        f"{len(risky)} potential risks)",
+    ]
+    if not risky:
+        lines.append("  None found.")
+    for info in risky:
+        lines.append(f"  - Subdomain: {info['name']}")
+        lines.append(f"    {info['takeover']}")
+        lines.append(f"    Recommended Action: {TAKEOVER_ACTION}")
+    return lines
 
 
 def format_subdomain(info):
@@ -266,6 +357,7 @@ def enumerate_domain(target):
         lines.extend(format_subdomain(info))
 
     if len(subdomains) > MAX_SUBDOMAINS:
-        lines.append(f"  ... and {len(subdomains) - MAX_SUBDOMAINS} more")
+        lines.append(f"  ... and {len(subdomains) - MAX_SUBDOMAINS} more (not checked)")
 
+    lines.extend(format_takeover_section(results))
     return lines
