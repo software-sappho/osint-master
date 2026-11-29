@@ -339,6 +339,7 @@ The tests run offline. They feed the domain logic simulated DNS and HTTP respons
 | Problem | Cause and fix |
 |---|---|
 | `ModuleNotFoundError: No module named 'requests'` (or `'dns'`) | Dependencies aren't installed in the Python being used. Activate the venv (`source .venv/bin/activate`) and run `pip install -r requirements.txt`. |
+| `python3 -m venv .venv` fails with `ensurepip is not available` | The venv module isn't installed (common on fresh Ubuntu/Debian). Run `sudo apt install python3-venv` (or `python3.12-venv`, matching your version), delete the half-made `.venv` folder, and create it again. |
 | `./osintmaster: Permission denied` | The execute bit was lost (e.g. when copying files). Run `chmod +x osintmaster`, or use `python3 src/main.py ...`. |
 | `osintmaster: command not found` | It isn't on your `PATH`. Use `./osintmaster` from the project directory, or create the symlink shown in [Installation](#installation). |
 | `Error: could not query crt.sh (server error (HTTP 502))` | crt.sh is overloaded; this is common for large domains. Wait a minute and retry, or try a smaller domain. |
