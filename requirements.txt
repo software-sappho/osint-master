@@ -1,0 +1,4 @@
+# HTTP requests to the public APIs (ip-api.com, crt.sh, GitHub, platforms)
+requests>=2.28
+# DNS resolution: subdomain A/CNAME records, takeover checks, DNSBL lookups
+dnspython>=2.3
