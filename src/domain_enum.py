@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 import dns.exception
 import dns.resolver
 
+from dns_client import RESOLVER
 from http_client import fetch, get_json
 
 # Certificate Transparency logs. Every publicly trusted SSL certificate
@@ -26,9 +27,6 @@ MAX_SUBDOMAINS = 25
 # Subdomains are checked in parallel: each check is mostly waiting on the
 # network, so threads give a large speed-up without extra dependencies.
 WORKERS = 10
-
-# Seconds allowed for one DNS lookup, including retries across nameservers.
-DNS_TIMEOUT = 5
 
 # Seconds allowed to connect and complete a TLS handshake on port 443.
 # Note: unlike crt.sh and DNS, this step does contact the target host.
@@ -104,24 +102,6 @@ def fetch_subdomains(domain):
                 found.add(name)
 
     return found, None
-
-
-def make_resolver():
-    """Return a DNS resolver using the system's nameservers.
-
-    Falls back to public resolvers if the system has no usable resolver
-    configuration (e.g. a minimal container without /etc/resolv.conf).
-    """
-    try:
-        resolver = dns.resolver.Resolver()
-    except dns.resolver.NoResolverConfiguration:
-        resolver = dns.resolver.Resolver(configure=False)
-        resolver.nameservers = ["1.1.1.1", "8.8.8.8"]
-    resolver.lifetime = DNS_TIMEOUT
-    return resolver
-
-
-RESOLVER = make_resolver()
 
 
 def resolve_host(name):
