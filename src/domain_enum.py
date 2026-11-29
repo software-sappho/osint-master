@@ -2,8 +2,11 @@
 
 import ipaddress
 import re
+import socket
+import ssl
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 
 import dns.exception
 import dns.resolver
@@ -26,6 +29,13 @@ WORKERS = 10
 
 # Seconds allowed for one DNS lookup, including retries across nameservers.
 DNS_TIMEOUT = 5
+
+# Seconds allowed to connect and complete a TLS handshake on port 443.
+# Note: unlike crt.sh and DNS, this step does contact the target host.
+SSL_TIMEOUT = 5
+
+# Certificates expiring within this many days are flagged in the report.
+EXPIRY_WARNING_DAYS = 30
 
 
 # One DNS label: letters, digits, hyphens (not at either end). Underscores
@@ -165,10 +175,51 @@ def resolve_host(name):
     return result
 
 
+def get_certificate(name):
+    """Connect to `name` on port 443 and describe its SSL certificate.
+
+    Returns one human-readable string. The default SSL context verifies the
+    certificate chain and hostname, so a failed verification is itself a
+    finding (expired, self-signed, or issued for a different name).
+    """
+    context = ssl.create_default_context()
+    try:
+        with socket.create_connection((name, 443), timeout=SSL_TIMEOUT) as sock:
+            with context.wrap_socket(sock, server_hostname=name) as tls:
+                cert = tls.getpeercert()
+    # Order matters: the verification error is a subclass of SSLError,
+    # and every one of these is a subclass of OSError.
+    except ssl.SSLCertVerificationError as error:
+        return f"Invalid - {error.verify_message}"
+    except ssl.SSLError as error:
+        return f"TLS handshake failed ({error.reason or 'unknown reason'})"
+    except TimeoutError:
+        return f"Not found (no answer on port 443 within {SSL_TIMEOUT} s)"
+    except ConnectionRefusedError:
+        return "Not found (port 443 closed)"
+    except OSError as error:
+        return f"Not found (could not connect: {error.strerror or type(error).__name__})"
+
+    # notAfter looks like "Mar  1 12:00:00 2030 GMT"; the ssl module parses it.
+    expires = datetime.fromtimestamp(ssl.cert_time_to_seconds(cert["notAfter"]), timezone.utc)
+    days_left = (expires - datetime.now(timezone.utc)).days
+
+    # issuer is a tuple of RDNs, each a tuple of (key, value) pairs.
+    issuer_fields = dict(pair for rdn in cert.get("issuer", ()) for pair in rdn)
+    issuer = issuer_fields.get("organizationName") or issuer_fields.get("commonName", "unknown")
+
+    summary = f"Valid until {expires:%Y-%m-%d} (issuer: {issuer})"
+    if days_left <= EXPIRY_WARNING_DAYS:
+        summary += f" - expires in {days_left} days"
+    return summary
+
+
 def analyse_subdomain(name):
     """Gather everything we report about one subdomain into a dict."""
     info = {"name": name}
     info.update(resolve_host(name))
+    # Only attempt TLS when the name resolves; otherwise there's nothing to reach.
+    info["ssl"] = get_certificate(name) if info["ips"] else "Not checked (name does not resolve)"
     return info
 
 
@@ -181,6 +232,7 @@ def format_subdomain(info):
     lines = [f"  - {info['name']} (IP: {address})"]
     if info["cname"]:
         lines.append(f"    CNAME: {info['cname']}")
+    lines.append(f"    SSL Certificate: {info['ssl']}")
     return lines
 
 
